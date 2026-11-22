@@ -1,0 +1,93 @@
+#pragma once
+
+// clang-format off
+/* === MODULE MANIFEST V2 ===
+module_description: 把 guidance_light 观测映射成 VISION 指令并发布到 shared_command
+depends:
+  - verdancy-org/GuidanceLightTypes
+=== END MANIFEST === */
+// clang-format on
+
+#include <atomic>
+#include <cstdint>
+
+#include "GuidanceLightTypes.hpp"
+#include "app_framework.hpp"
+#include "libxr.hpp"
+
+/// @brief Map `guidance_light` observations onto `shared_command`.
+///
+/// 这一层只做映射：观测里的矩形在**采集帧像素**里，指令要的是以画面中心为原点的归一化
+/// 误差。谁生产观测、谁消费指令都与它无关，所以它是一段可替换的图边，而不是藏在 `main`
+/// 里的接线。
+/// This is mapping only: the observation's rectangle is in captured-frame pixels, while
+/// the command carries a normalized error around the frame centre.  Who produces the
+/// observation and who consumes the command is not its business, so it belongs to the
+/// module graph instead of hiding in `main`.
+class GuidanceCommandBridge final : public LibXR::Application
+{
+ public:
+  struct Config
+  {
+    /// Source frame size the detection rectangle is expressed in.
+    int source_width{640};
+    int source_height{480};
+  };
+
+  struct TopicConfig
+  {
+    const char* name;
+    const char* domain = "libxr_def_domain";
+  };
+
+  explicit GuidanceCommandBridge(
+      Config config,
+      TopicConfig detection = {GUIDANCE_LIGHT_TOPIC, GUIDANCE_LIGHT_DOMAIN},
+      TopicConfig command = {GUIDANCE_COMMAND_TOPIC, GUIDANCE_LIGHT_DOMAIN})
+      : config_(config),
+        detection_domain_(detection.domain),
+        detection_topic_(LibXR::Topic::FindOrCreate<GuidanceLightObservation>(
+            detection.name, &detection_domain_)),
+        command_domain_(command.domain),
+        command_topic_(LibXR::Topic::FindOrCreate<GuidanceCommand>(command.name,
+                                                                   &command_domain_))
+  {
+    ASSERT(config_.source_width > 0 && config_.source_height > 0);
+    callback_ = LibXR::Topic::Callback::Create(OnDetection, this);
+    detection_topic_.RegisterCallback(callback_);
+  }
+
+  GuidanceCommandBridge(const GuidanceCommandBridge&) = delete;
+  GuidanceCommandBridge& operator=(const GuidanceCommandBridge&) = delete;
+
+  void OnMonitor() override
+  {
+    XR_LOG_INFO("[guidance-command] %llu commands\n",
+                static_cast<unsigned long long>(published_.load()));
+  }
+
+ private:
+  static void OnDetection(
+      bool in_isr, GuidanceCommandBridge* self,
+      const LibXR::Topic::MessageView<GuidanceLightObservation>& message)
+  {
+    if (in_isr || message.data == nullptr)
+    {
+      return;
+    }
+    GuidanceCommand command =
+        MakeVisionCommand(*message.data, ++self->seq_, self->config_.source_width,
+                          self->config_.source_height);
+    self->command_topic_.Publish(command);
+    self->published_.fetch_add(1u, std::memory_order_relaxed);
+  }
+
+  Config config_;
+  LibXR::Topic::Domain detection_domain_;
+  LibXR::Topic detection_topic_;
+  LibXR::Topic::Domain command_domain_;
+  LibXR::Topic command_topic_;
+  LibXR::Topic::Callback callback_{};
+  std::uint16_t seq_{0};
+  std::atomic<std::uint64_t> published_{0u};
+};
