@@ -12,7 +12,6 @@ depends:
 #include <cstdint>
 
 #include "GuidanceLightTypes.hpp"
-#include "app_framework.hpp"
 #include "libxr.hpp"
 
 /// @brief Map `guidance_light` observations onto `shared_command`.
@@ -24,7 +23,7 @@ depends:
 /// the command carries a normalized error around the frame centre.  Who produces the
 /// observation and who consumes the command is not its business, so it belongs to the
 /// module graph instead of hiding in `main`.
-class GuidanceCommandBridge final : public LibXR::Application
+class GuidanceCommandBridge final
 {
  public:
   struct Config
@@ -34,11 +33,7 @@ class GuidanceCommandBridge final : public LibXR::Application
     int source_height{480};
   };
 
-  struct TopicConfig
-  {
-    const char* name;
-    const char* domain = "libxr_def_domain";
-  };
+  using TopicConfig = Guidance::TopicConfig;
 
   explicit GuidanceCommandBridge(
       Config config,
@@ -60,7 +55,7 @@ class GuidanceCommandBridge final : public LibXR::Application
   GuidanceCommandBridge(const GuidanceCommandBridge&) = delete;
   GuidanceCommandBridge& operator=(const GuidanceCommandBridge&) = delete;
 
-  void OnMonitor() override
+  void OnMonitor()
   {
     XR_LOG_INFO("[guidance-command] %llu commands\n",
                 static_cast<unsigned long long>(published_.load()));
