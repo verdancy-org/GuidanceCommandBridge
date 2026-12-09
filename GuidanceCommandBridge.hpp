@@ -29,8 +29,14 @@ class GuidanceCommandBridge final
   struct Config
   {
     /// Source frame size the detection rectangle is expressed in.
+    ///
+    /// 这是 VPSS 工作图的尺寸，也就是传感器读出窗口（640x320）。它必须和
+    /// `CVICamera::working_*` 一致：框在这个坐标系里，归一化误差也由它除。
+    /// This is the VPSS working image, i.e. the sensor readout window (640x320).
+    /// It must match `CVICamera::working_*`: the box is expressed here and the
+    /// normalized error divides by it.
     int source_width{640};
-    int source_height{480};
+    int source_height{320};
   };
 
   using TopicConfig = Guidance::TopicConfig;
@@ -70,9 +76,11 @@ class GuidanceCommandBridge final
     {
       return;
     }
-    GuidanceCommand command =
-        MakeVisionCommand(*message.data, ++self->seq_, self->config_.source_width,
-                          self->config_.source_height);
+    GuidanceCommand command = MakeVisionCommand(
+        *message.data,
+        static_cast<std::uint16_t>(
+            self->seq_.fetch_add(1u, std::memory_order_relaxed) + 1u),
+        self->config_.source_width, self->config_.source_height);
     self->command_topic_.Publish(command);
     self->published_.fetch_add(1u, std::memory_order_relaxed);
   }
@@ -83,6 +91,6 @@ class GuidanceCommandBridge final
   LibXR::Topic::Domain command_domain_;
   LibXR::Topic command_topic_;
   LibXR::Topic::Callback callback_{};
-  std::uint16_t seq_{0};
+  std::atomic<std::uint16_t> seq_{0};
   std::atomic<std::uint64_t> published_{0u};
 };
