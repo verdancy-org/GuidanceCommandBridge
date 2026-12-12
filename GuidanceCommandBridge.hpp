@@ -37,6 +37,14 @@ class GuidanceCommandBridge final
     /// normalized error divides by it.
     int source_width{640};
     int source_height{320};
+    /// 相机相对车体的安装角，单位度：把图像顺时针转这么多度即"正装"。
+    ///
+    /// 换安装角度不用改算法，改这个数就行；0/90/180/270 以外的值没有意义，构造时
+    /// 会被断言拦下。
+    /// Camera mounting angle in degrees relative to the body: rotating the image
+    /// clockwise by this much makes it upright.  A different mount needs a different
+    /// number here, not a different algorithm.
+    int rotation_deg{0};
   };
 
   using TopicConfig = Guidance::TopicConfig;
@@ -54,6 +62,11 @@ class GuidanceCommandBridge final
                                                                    &command_domain_))
   {
     ASSERT(config_.source_width > 0 && config_.source_height > 0);
+    // 只有直角安装才有定义；写成 45 之类的值多半是笔误，别让它悄悄变成"不转"。
+    // Only quarter turns are defined; anything else is almost certainly a typo and
+    // must not quietly behave like "no rotation".
+    ASSERT(config_.rotation_deg == 0 || config_.rotation_deg == 90 ||
+           config_.rotation_deg == 180 || config_.rotation_deg == 270);
     callback_ = LibXR::Topic::Callback::Create(OnDetection, this);
     detection_topic_.RegisterCallback(callback_);
   }
@@ -80,7 +93,8 @@ class GuidanceCommandBridge final
         *message.data,
         static_cast<std::uint16_t>(
             self->seq_.fetch_add(1u, std::memory_order_relaxed) + 1u),
-        self->config_.source_width, self->config_.source_height);
+        self->config_.source_width, self->config_.source_height,
+        self->config_.rotation_deg);
     self->command_topic_.Publish(command);
     self->published_.fetch_add(1u, std::memory_order_relaxed);
   }
