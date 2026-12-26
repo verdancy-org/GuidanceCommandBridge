@@ -14,14 +14,14 @@ topic 的映射——它和其他模块没有区别，却成了整张图里唯�
 做成模块后：
 
 * `guidance_light → shared_command` 在配置里可见，也可以单独换掉或删掉；
-* `source_width` / `source_height` 这两个"检测框是什么坐标系"的常量进了 YAML，而不是
-  埋在头文件默认值里；
+* 检测框的采集帧尺寸随 `GuidanceLightObservation` 一起传递，桥不再单独维护一份
+  `source_width` / `source_height` 配置；
 * `main` 不再需要"必须活得比模块图长"的 static 对象。
 
 ## 约定
 
-- `source_width` / `source_height` 是**采集帧尺寸**（`GuidanceLightObservation::rect`
-  的单位），不是 VPSS 工作图尺寸；改相机模式时要一起改。
+- 归一化使用的是观测自带的 `source_width` / `source_height`（`rect` 的单位），
+  不是 VPSS 工作图尺寸；这些字段由检测器从输入帧和 `source_decimation` 计算。
 - `seq` 每条指令 +1，由小核回显，用来把视觉侧和舵机侧的同一条指令对上。
 - 观测 `found == false` 时仍然发一条指令，载荷为零：下游据此知道"这一帧没看到目标"，
   而不是把上一条指令当成还有效。

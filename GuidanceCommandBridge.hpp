@@ -26,34 +26,19 @@ depends:
 class GuidanceCommandBridge final
 {
  public:
-  struct Config
-  {
-    /// Source frame size the detection rectangle is expressed in.
-    ///
-    /// 这是 VPSS 工作图的尺寸，也就是传感器读出窗口（640x320）。它必须和
-    /// `CVICamera::working_*` 一致：框在这个坐标系里，归一化误差也由它除。
-    /// This is the VPSS working image, i.e. the sensor readout window (640x320).
-    /// It must match `CVICamera::working_*`: the box is expressed here and the
-    /// normalized error divides by it.
-    int source_width{640};
-    int source_height{320};
-  };
-
   using TopicConfig = Guidance::TopicConfig;
 
-  explicit GuidanceCommandBridge(
-      Config config,
-      TopicConfig detection = {GUIDANCE_LIGHT_TOPIC, GUIDANCE_LIGHT_DOMAIN},
-      TopicConfig command = {GUIDANCE_COMMAND_TOPIC, GUIDANCE_LIGHT_DOMAIN})
-      : config_(config),
-        detection_domain_(detection.domain),
+  explicit GuidanceCommandBridge(TopicConfig detection = {GUIDANCE_LIGHT_TOPIC,
+                                                          GUIDANCE_LIGHT_DOMAIN},
+                                 TopicConfig command = {GUIDANCE_COMMAND_TOPIC,
+                                                        GUIDANCE_LIGHT_DOMAIN})
+      : detection_domain_(detection.domain),
         detection_topic_(LibXR::Topic::FindOrCreate<GuidanceLightObservation>(
             detection.name, &detection_domain_)),
         command_domain_(command.domain),
-        command_topic_(LibXR::Topic::FindOrCreate<GuidanceCommand>(command.name,
-                                                                   &command_domain_))
+        command_topic_(
+            LibXR::Topic::FindOrCreate<GuidanceCommand>(command.name, &command_domain_))
   {
-    ASSERT(config_.source_width > 0 && config_.source_height > 0);
     callback_ = LibXR::Topic::Callback::Create(OnDetection, this);
     detection_topic_.RegisterCallback(callback_);
   }
@@ -63,8 +48,9 @@ class GuidanceCommandBridge final
 
   void OnMonitor()
   {
-    XR_LOG_INFO("[guidance-command] %llu commands\n",
-                static_cast<unsigned long long>(published_.load()));
+    XR_LOG_INFO("[guidance-command] %llu commands, %llu rejected\n",
+                static_cast<unsigned long long>(published_.load()),
+                static_cast<unsigned long long>(rejected_.load()));
   }
 
  private:
@@ -74,19 +60,25 @@ class GuidanceCommandBridge final
   {
     if (in_isr || message.data == nullptr)
     {
+      if (self != nullptr)
+      {
+        self->rejected_.fetch_add(1u, std::memory_order_relaxed);
+      }
       return;
     }
-    GuidanceCommand command = MakeVisionCommand(
+    auto command = TryMakeVisionCommand(
         *message.data,
-        static_cast<std::uint16_t>(
-            self->seq_.fetch_add(1u, std::memory_order_relaxed) + 1u),
-        self->config_.source_width, self->config_.source_height,
-        message.data->rotation_deg);
-    self->command_topic_.Publish(command);
+        static_cast<std::uint16_t>(self->seq_.fetch_add(1u, std::memory_order_relaxed) +
+                                   1u));
+    if (!command)
+    {
+      self->rejected_.fetch_add(1u, std::memory_order_relaxed);
+      return;
+    }
+    self->command_topic_.Publish(*command);
     self->published_.fetch_add(1u, std::memory_order_relaxed);
   }
 
-  Config config_;
   LibXR::Topic::Domain detection_domain_;
   LibXR::Topic detection_topic_;
   LibXR::Topic::Domain command_domain_;
@@ -94,4 +86,5 @@ class GuidanceCommandBridge final
   LibXR::Topic::Callback callback_{};
   std::atomic<std::uint16_t> seq_{0};
   std::atomic<std::uint64_t> published_{0u};
+  std::atomic<std::uint64_t> rejected_{0u};
 };

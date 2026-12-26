@@ -1,5 +1,3 @@
-# The observation-to-command mapping: subscribes `guidance_light` and publishes
-# `shared_command`.
 target_include_directories(xr PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
 file(GLOB MODULE_SOURCES CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_LIST_DIR}/*.cpp"
